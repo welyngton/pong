@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Pong Turbo 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Pong em 3D retrô: 10 fases, 12 bônus, chefão, estrelas, moedas e missões diárias. Jogue no navegador.">
+<meta name="theme-color" content="#0a1030">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta property="og:title" content="Pong Turbo 3D">
+<meta property="og:description" content="Pong em 3D retrô com 10 fases, 12 bônus e um chefão.">
+<meta property="og:image" content="https://welyngton.github.io/pong/assets/capa.jpg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<style>
+@font-face { font-family: 'Russo One'; src: url(assets/fonts/russo-one-latin-400-normal.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'Audiowide'; src: url(assets/fonts/audiowide-latin-400-normal.woff2) format('woff2'); font-display: block; }
+html, body { margin: 0; height: 100%; background: #0a1030; overflow: hidden; overscroll-behavior: none; }
+#game { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#aviso { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #cfe6ff; font: 18px/1.5 'Russo One', sans-serif; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="aviso" role="status">Carregando…</div>
+<noscript>Este jogo precisa de JavaScript.</noscript>
+<script src="vendor/phaser-4.3.0.min.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
