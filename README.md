@@ -24,13 +24,32 @@ Pong em 3D retrô, no estilo dos jogos do início dos anos 2000, feito com [Phas
 - **12 bônus**: gigante, moedas, multibola, escudo, bola de fogo, gelo, ímã, câmera lenta, encolher, efeito, fantasma e laser.
 - **Progressão**: 3 estrelas por fase, combos, níveis, moedas, loja de raquetes, bolas e rastros, 14 conquistas e 3 missões por dia. Tudo fica salvo no navegador.
 
+## Jogar online
+
+No menu, **ONLINE** abre o modo para duas pessoas, cada uma no seu aparelho:
+
+- **Criar sala**: gera um código de 5 letras e um link de convite. Todas as 10 quadras ficam liberadas.
+- **Partida rápida**: junta duas pessoas que estejam procurando rival ao mesmo tempo.
+
+O [Supabase Realtime](https://supabase.com/docs/guides/realtime) apresenta os jogadores. Depois os navegadores tentam uma conexão direta (WebRTC), na qual um aparelho fica sabendo o IP do outro. Se a rede não permitir, a partida segue pelo Supabase. Nenhuma tabela é usada.
+
+Para ligar o modo online:
+
+1. Crie um projeto grátis no Supabase.
+2. Copie a URL do projeto e a chave **publishable** para `src/net/config.js`. Essa chave é pública. A `secret` nunca deve entrar no código.
+3. Em Realtime > Settings, deixe ligado o acesso público aos canais (já vem assim).
+
+Enquanto `config.js` estiver vazio, o botão ONLINE não aparece.
+
+A partida roda no aparelho de quem criou a sala e não há servidor conferindo o placar. Isso basta para jogar com amigos, mas não para um ranking valendo prêmio.
+
 ## Rodar no computador
 
 Não há etapa de build. Basta servir a pasta:
 
 ```sh
 npm start        # abre em http://localhost:8080 (usa o Python 3)
-npm test         # testes das regras e do progresso (Node 22 ou mais novo)
+npm test         # testes das regras, do progresso e da sincronização online (Node 22 ou mais novo)
 ```
 
 ## Organização
@@ -41,8 +60,9 @@ npm test         # testes das regras e do progresso (Node 22 ou mais novo)
 | `src/sim` | Regras e física da partida, sem Phaser |
 | `src/world` | Cenários, rivais, texturas e câmera em 3D |
 | `src/scenes` | Menus, placar e telas |
+| `src/net` | Modo online: salas, fila e sincronização da partida |
 | `src/core` | Som sintetizado e progresso salvo |
-| `vendor` | Phaser 4.3.0 |
+| `vendor` | Phaser 4.3.0 e o cliente do Supabase Realtime 2.121.0 |
 
 O GitHub Pages publica o conteúdo da branch `main`.
 

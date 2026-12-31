@@ -20,6 +20,13 @@
 html, body { margin: 0; height: 100%; background: #0a1030; overflow: hidden; overscroll-behavior: none; }
 #game { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #aviso { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #cfe6ff; font: 18px/1.5 'Russo One', sans-serif; }
+.pergunta { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 14vh 20px 20px; background: rgba(2, 5, 26, .7); font-family: 'Russo One', sans-serif; }
+.pergunta div { width: 100%; max-width: 420px; padding: 22px; box-sizing: border-box; border: 3px solid #cfe0ff; border-radius: 20px; background: linear-gradient(#2a529c, #0a1a48); color: #fff; }
+.pergunta label { display: block; margin-bottom: 12px; font-size: 20px; }
+.pergunta input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 2px solid #9fd8ff; border-radius: 12px; background: #040a20; color: #ffe070; font: 24px 'Russo One', sans-serif; user-select: text; -webkit-user-select: text; }
+.pergunta p { display: flex; gap: 12px; margin: 16px 0 0; }
+.pergunta button { flex: 1; padding: 12px; border: 2px solid #fff; border-radius: 14px; background: linear-gradient(#a8b4c8, #46526a); color: #fff; font: 20px 'Russo One', sans-serif; cursor: pointer; }
+.pergunta button[type=submit] { background: linear-gradient(#9bf53c, #2f9a12); }
 </style>
 </head>
 <body>

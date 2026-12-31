@@ -10,13 +10,14 @@ const BALL_Y = 0.42;
 const DEG = Math.PI / 180;
 
 export class Stage {
-  constructor(scene, match, phase, { quality = 'high', skins }) {
+  constructor(scene, match, phase, { quality = 'high', skins, foeSkins = null }) {
     this.scene = scene;
     this.match = match;
     this.phase = phase;
     this.quality = quality;
     this.theme = THEMES[phase.id];
     this.skins = skins;
+    this.foeSkins = foeSkins; // online, o rival usa a raquete que ele equipou
     this.t = 0;
     this.shake = 0;
     this.orbit = 0;           // 1 = câmera passeando (menu), 0 = câmera de jogo
@@ -204,7 +205,7 @@ export class Stage {
   buildPaddles() {
     const w = this.w;
     this.padViews = this.match.paddles.map((p, i) => {
-      const skin = i === 0 ? paddleSkin(this.skins.paddle) : { color: 0xe02a3a, trim: 0xffb0a0, chrome: 0.3 };
+      const skin = i === 0 ? paddleSkin(this.skins.paddle) : this.foeSkins ? paddleSkin(this.foeSkins.paddle) : { color: 0xe02a3a, trim: 0xffb0a0, chrome: 0.3 };
       const c = w.addContainer(0, 0.42, p.z);
       const bar = w.addBox(0, 0, 0, 2, 0.5, 0.42).setTint(skin.color).setReflection(skin.chrome);
       const strip = w.addBox(0, 0.27, 0, 1.9, 0.06, 0.16).setTint(skin.trim).setLighting(false).setGlow(0.9);
@@ -215,7 +216,7 @@ export class Stage {
       c.add([bar, strip, ...caps, ...mag, ice, gun]);
       const aura = this.disc(0, p.z, 1, 'dot', skin.trim, 0.35);
       const shield = w.addBox(0, 0.7, p.side * 9.15, halfWidthAt(this.phase.shape, 9) * 2, 1.4, 0.08, tile(this.scene, 'grid')).setTextureRepeat(8, 1).setTint(0x38b6ff).setLighting(false).setBlendMode('ADD').setAlpha(0.7).setGlow(0.5).setVisible(false);
-      return { c, bar, strip, caps, mag, ice, gun, aura, shield, color: skin.color, bump: 0 };
+      return { c, bar, strip, caps, mag, ice, gun, aura, shield, trim: skin.trim, bump: 0 };
     });
   }
 
@@ -292,9 +293,9 @@ export class Stage {
     this.updateCamera(dt);
 
     m.paddles.forEach((p, i) => {
-      const v = this.padViews[i];
+      const v = this.padViews[i], x = p.x + (p.ex || 0);
       v.bump = Math.max(0, v.bump - dt * 5);
-      v.c.setPosition(p.x + (p.stun > 0 ? Math.sin(t * 60) * 0.06 : 0), 0.42, p.z + p.side * v.bump * 0.3);
+      v.c.setPosition(x + (p.stun > 0 ? Math.sin(t * 60) * 0.06 : 0), 0.42, p.z + p.side * v.bump * 0.3);
       v.c.rotationZ = -Math.max(-0.16, Math.min(0.16, p.vx * 0.008));
       v.bar.setScale(p.hw, 1, 1); v.strip.setScale(p.hw, 1, 1); v.ice.setScale(p.hw, 1, 1);
       v.caps[0].x = -p.hw; v.caps[1].x = p.hw;
@@ -302,8 +303,8 @@ export class Stage {
       v.ice.setVisible(!!p.fx.ice); v.gun.setVisible(!!p.fx.laser);
       v.shield.setVisible(p.shield); if (p.shield) v.shield.setTextureScroll(t * 0.3, 0);
       const hot = p.armed ? 0.7 + Math.sin(t * 18) * 0.3 : 0;
-      v.strip.setTint(hot ? mix(0xffe040, 0xff4010, 0.5 + Math.sin(t * 18) * 0.5) : p.stun > 0 ? 0xffee38 : v.color === 0xe02a3a ? 0xffb0a0 : paddleSkin(this.skins.paddle).trim);
-      v.aura.setPosition(p.x, 0.04, p.z).setSize(p.hw * 3.4, 1, 2.6).setAlpha(hot ? 0.9 : 0.3);
+      v.strip.setTint(hot ? mix(0xffe040, 0xff4010, 0.5 + Math.sin(t * 18) * 0.5) : p.stun > 0 ? 0xffee38 : v.trim);
+      v.aura.setPosition(x, 0.04, p.z).setSize(p.hw * 3.4, 1, 2.6).setAlpha(hot ? 0.9 : 0.3);
     });
 
     // rival acompanha a raquete e reage ao placar
@@ -342,36 +343,38 @@ export class Stage {
     const seen = new Set();
     for (const b of m.balls) {
       seen.add(b.id);
+      // ex/ez: desvio que amacia as correções vindas da rede (zero fora do modo online)
+      const bx = b.x + (b.ex || 0), bz = b.z + (b.ez || 0);
       let v = this.balls.get(b.id);
       if (!v) {
         const s = ballSkin(this.skins.ball), tr = trailSkin(this.skins.trail);
-        v = { roll: w.addContainer(b.x, BALL_Y, b.z), mesh: w.addSphere(0, 0, 0, BALL_R, s.texture, null, 16).setReflection(s.chrome).setLighting(false).setGlow(0.3) };
+        v = { roll: w.addContainer(bx, BALL_Y, bz), mesh: w.addSphere(0, 0, 0, BALL_R, s.texture, null, 16).setReflection(s.chrome).setLighting(false).setGlow(0.3) };
         if (s.glow) v.mesh.setGlow(s.glow);
         v.roll.add(v.mesh);
-        v.halo = this.disc(b.x, b.z, 1, 'dot', 0xffffff, 0.4);
-        v.trail = w.addParticles(b.x, BALL_Y, b.z, 'dot', { frequency: 14, lifespan: 340, speed: 0.1, size: { start: 0.55, end: 0.05 }, tint: { start: tr.a, end: tr.b }, alpha: { start: 0.55, end: 0 }, blendMode: 'ADD', maxParticles: 40 });
-        v.fire = w.addParticles(b.x, BALL_Y, b.z, 'dot', { emitting: false, frequency: 10, quantity: 2, lifespan: { min: 200, max: 460 }, speed: { min: 0.3, max: 1.6 }, gravityY: 3, size: { start: 1.1, end: 0.1 }, tint: { start: 0xffd040, end: 0xff1a00 }, alpha: { start: 0.8, end: 0 }, blendMode: 'ADD', maxParticles: 90 });
-        v.px = b.x; v.pz = b.z; v.born = t;
+        v.halo = this.disc(bx, bz, 1, 'dot', 0xffffff, 0.4);
+        v.trail = w.addParticles(bx, BALL_Y, bz, 'dot', { frequency: 14, lifespan: 340, speed: 0.1, size: { start: 0.55, end: 0.05 }, tint: { start: tr.a, end: tr.b }, alpha: { start: 0.55, end: 0 }, blendMode: 'ADD', maxParticles: 40 });
+        v.fire = w.addParticles(bx, BALL_Y, bz, 'dot', { emitting: false, frequency: 10, quantity: 2, lifespan: { min: 200, max: 460 }, speed: { min: 0.3, max: 1.6 }, gravityY: 3, size: { start: 1.1, end: 0.1 }, tint: { start: 0xffd040, end: 0xff1a00 }, alpha: { start: 0.8, end: 0 }, blendMode: 'ADD', maxParticles: 90 });
+        v.px = bx; v.pz = bz; v.born = t;
         this.balls.set(b.id, v);
       }
       const serving = m.state === 'serve';
       const y = BALL_Y + (serving ? 0.35 + Math.sin(t * 6) * 0.12 : 0);
-      v.roll.setPosition(b.x, y, b.z);
-      const jump = Math.hypot(b.x - v.px, b.z - v.pz) > 2;
+      v.roll.setPosition(bx, y, bz);
+      const jump = Math.hypot(bx - v.px, bz - v.pz) > 2;
       if (!jump && dt > 0) { // rola no sentido do movimento
-        const vx = (b.x - v.px) / dt, vz = (b.z - v.pz) / dt;
+        const vx = (bx - v.px) / dt, vz = (bz - v.pz) / dt;
         if (Math.hypot(vx, vz) > 0.5) { v.roll.rotationY = Math.atan2(vx, vz); v.mesh.rotationX += Math.hypot(vx, vz) * dt / BALL_R * 0.55; }
       }
       if (serving) v.mesh.rotationY = t * 3;
-      v.px = b.x; v.pz = b.z;
+      v.px = bx; v.pz = bz;
       const hot = b.fire || b.super;
       if (hot !== v.hot) { v.hot = hot; hot ? v.fire.start() : v.fire.stop(); hot ? v.trail.stop() : v.trail.start(); }
       // fantasma do rival: a bola some para o jogador, mas ainda dá para adivinhar
       const hidden = b.ghost && b.owner === -1, mine = b.ghost && b.owner === 1;
       v.mesh.setAlpha(hidden ? 0.14 + Math.max(0, Math.sin(t * 9)) * 0.3 : mine ? 0.55 : 1);
       v.trail.setVisible(!hidden);
-      v.trail.setPosition(b.x, y, b.z); v.fire.setPosition(b.x, y, b.z);
-      v.halo.setPosition(b.x, 0.045, b.z).setTint(hot ? 0xff8020 : b.owner === 1 ? 0x40b0ff : b.owner === -1 ? 0xff5060 : 0xffffff).setAlpha(hidden ? 0.08 : 0.5);
+      v.trail.setPosition(bx, y, bz); v.fire.setPosition(bx, y, bz);
+      v.halo.setPosition(bx, 0.045, bz).setTint(hot ? 0xff8020 : b.owner === 1 ? 0x40b0ff : b.owner === -1 ? 0xff5060 : 0xffffff).setAlpha(hidden ? 0.08 : 0.5);
     }
     for (const [id, v] of this.balls) if (!seen.has(id)) { v.roll.destroy(); v.halo.destroy(); v.trail.destroy(); v.fire.destroy(); this.balls.delete(id); }
   }

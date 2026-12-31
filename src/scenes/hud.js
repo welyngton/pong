@@ -7,20 +7,21 @@ import { progress } from '../core/progress.js';
 import { audio } from '../core/audio.js';
 
 export class HudScene extends UIScene {
-  constructor() { super('Hud'); }
+  constructor(key = 'Hud') { super(key); }
 
   draw(data) {
     this.index = data.index;
     this.phase = PHASES[this.index];
     this.state = 'intro';
     this.report = null;
-    this.world.play(this.index);
+    this.foeName = this.phase.rival.name;
+    this.openMatch(data);
     this.match = this.world.match;
     this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,A,D');
     this.dragId = null;
     this.bindInput();
     const onSim = (t, d) => this.onSim(t, d);
-    const onBlur = () => { if (this.state === 'play') this.pause(); };
+    const onBlur = () => { if (this.state === 'play') this.interrupted(); };
     this.world.events.on('sim', onSim);
     this.game.events.on('blur', onBlur);
     this.game.events.on('hidden', onBlur);
@@ -31,15 +32,20 @@ export class HudScene extends UIScene {
     this.intro();
   }
 
+  openMatch() { this.world.play(this.index); }
+
   // Ao girar o celular a partida continua: só a interface é refeita.
   resized() {
     this.W = this.scale.width; this.H = this.scale.height; this.wide = this.W > this.H * 1.15;
     this.buildHud();
-    if (this.state === 'play') this.pause();
+    if (this.state === 'play') this.interrupted();
     else if (this.state === 'intro') this.intro();
     else if (this.state === 'pause') this.pause();
     else if (this.report) this.results(true);
   }
+
+  /** Girou a tela ou trocou de janela no meio da partida. */
+  interrupted() { this.pause(); }
 
   /** Junta em um container tudo que fn criar. */
   into(box, fn) {
@@ -103,7 +109,7 @@ export class HudScene extends UIScene {
       const cx = W / 2 - (wide ? 0 : 50), pw = wide ? 620 : 700;
       panel(this, cx, 70, pw, 112);
       text(this, cx - pw / 2 + 30, 52, 'VOCÊ', 30, '#7fd0ff', { ox: 0 });
-      text(this, cx + pw / 2 - 30, 52, this.phase.rival.name, 30, '#ff9a90', { ox: 1, max: pw / 2 - 130 });
+      text(this, cx + pw / 2 - 30, 52, this.foeName, 30, '#ff9a90', { ox: 1, max: pw / 2 - 130 });
       h.me = text(this, cx - 58, 70, '0', 78, '#ffffff');
       h.foe = text(this, cx + 58, 70, '0', 78, '#ffffff');
       text(this, cx, 66, ':', 50);
@@ -300,15 +306,20 @@ export class HudScene extends UIScene {
     this.time.delayedCall(1500, () => { audio.fx(this.report.won ? 'win' : 'over'); this.results(); });
   }
 
-  results(instant) {
-    const { W, H } = this, r = this.report, m = this.match, w = Math.min(860, W - 40);
-    const extra = [
+  /** Linhas de novidades da partida: nível, fase, conquistas, missões e sequência. */
+  extras(r) {
+    return [
       ...r.levels.map(l => [`Nível ${l}!  +30 moedas`, '#9bf53c']),
-      ...(r.unlocked !== null ? [[`Fase liberada: ${PHASES[r.unlocked].name}`, '#7fd0ff']] : []),
+      ...(r.unlocked != null ? [[`Fase liberada: ${PHASES[r.unlocked].name}`, '#7fd0ff']] : []),
       ...r.achievements.map(a => [`Conquista: ${a.name}  +${a.coins} moedas`, '#ffd21e']),
       ...r.missions.map(q => [`Missão do dia: ${q.text}  +${q.coins}`, '#ff9ad8']),
       ...(r.streakCoins ? [[`Sequência de ${r.streak} ${r.streak > 1 ? 'dias' : 'dia'}  +${r.streakCoins} moedas`, '#ffb060']] : [])
     ].slice(0, 5);
+  }
+
+  results(instant) {
+    const { W, H } = this, r = this.report, m = this.match, w = Math.min(860, W - 40);
+    const extra = this.extras(r);
     const hgt = 600 + extra.length * 38;
     this.over.removeAll(true);
     this.into(this.over, () => {

@@ -54,3 +54,15 @@ test('dado salvo estragado ou bloqueado não quebra o jogo', () => {
   assert.equal(new Progress(memory({ 'pong-turbo-3d': '{ruim' })).unlocked, 1);
   assert.equal(new Progress({ getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } }).finish(0, win()).won, true);
 });
+
+test('partida online paga recompensa e conta no histórico, sem mexer nas fases', () => {
+  const p = new Progress(memory());
+  const a = p.finishOnline(win(), true);
+  assert.ok(a.won && a.coins >= 30 && a.xp > 0);
+  p.finishOnline(loss(), false);
+  p.quitOnline();
+  assert.deepEqual(p.data.online, { wins: 1, losses: 2 });
+  assert.equal(p.unlocked, 1);
+  assert.equal(p.starCount, 0);
+  assert.equal(p.data.totals.matches, 2);
+});
