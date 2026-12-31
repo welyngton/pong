@@ -5,6 +5,7 @@ import { Stage } from '../world/stage.js';
 import { makeSharedTextures } from '../world/textures.js';
 import { progress } from '../core/progress.js';
 import { audio } from '../core/audio.js';
+import { versusPhase, rotatePhase, HostSync, GuestSync } from '../net/sync.js';
 
 const DEMO_AI = { speed: 9, error: 0.9, react: 0.22, aim: 0.5, super: true };
 
@@ -31,7 +32,10 @@ export class WorldScene extends Phaser.Scene {
 
   play(index) { this.loadPhase(index, false); }
 
-  loadPhase(index, demo) {
+  /** Partida contra outra pessoa. link: host, send(msg), rate() e a raquete do rival. */
+  playOnline(index, link) { this.loadPhase(index, false, link); }
+
+  loadPhase(index, demo, link = null) {
     this.stage?.destroy();
     this.stage = null;
     this.index = index;
@@ -39,13 +43,26 @@ export class WorldScene extends Phaser.Scene {
     this.running = demo;
     this.timeScale = 1;
     this.worstGap = 0;
-    this.match = new Match(PHASES[index], {
+    this.net = null;
+    let phase = PHASES[index];
+    if (link) { phase = versusPhase(phase); if (!link.host) phase = rotatePhase(phase); }
+    this.match = new Match(phase, {
       endless: demo,
       playerAI: demo ? DEMO_AI : null,
-      onEvent: (type, data) => this.onSim(type, data)
+      versus: !!link,
+      mirror: !!link && !link.host,
+      onEvent: (type, data) => {
+        this.net?.onEvent(type, data);
+        if (!link || link.host) this.onSim(type, data);   // o convidado recebe os efeitos pelo GuestSync
+      }
     });
+    if (link) {
+      const o = { match: this.match, send: link.send, rate: link.rate, now: () => performance.now(), emit: (type, data) => this.onSim(type, data) };
+      this.net = link.host ? new HostSync(o) : new GuestSync(o);
+      this.match.serveTimer = 3.2;
+    }
     if (demo) this.match.serveTimer = 0.6;
-    this.stage = new Stage(this, this.match, PHASES[index], { quality: this.quality, skins: progress.data.equip });
+    this.stage = new Stage(this, this.match, phase, { quality: this.quality, skins: progress.data.equip, foeSkins: link && { paddle: link.paddle } });
     this.stage.orbit = demo ? 1 : 0;
     audio.play(demo ? 'menu' : PHASES[index].id);
   }
@@ -58,7 +75,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.demo) return;
     if (type === 'goal') {
       this.worstGap = Math.max(this.worstGap, this.match.score[1] - this.match.score[0]);
-      this.timeScale = 0.25;               // câmera lenta rápida no gol
+      if (!this.net) this.timeScale = 0.25; // câmera lenta rápida no gol
       this.time.delayedCall(420, () => { this.timeScale = 1; });
     }
     this.events.emit('sim', type, data);
@@ -68,7 +85,7 @@ export class WorldScene extends Phaser.Scene {
     if (!this.stage) return;
     this.watchSpeed(delta);
     const dt = Math.min(delta / 1000, 0.05);
-    if (this.running) this.match.update(dt * this.timeScale);
+    if (this.running) this.net ? this.net.tick(dt) : this.match.update(dt * this.timeScale);
     this.stage.update(this.running ? dt * this.timeScale : dt);
   }
 

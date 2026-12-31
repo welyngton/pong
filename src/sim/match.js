@@ -34,12 +34,22 @@ function slopeAt(shape, z) {
   return 0;
 }
 
+const newTally = () => ({
+  points: 0, combo: 0, coins: 0,
+  stats: { maxCombo: 0, pickups: 0, broken: 0, perfects: 0, superGoals: 0, portals: 0, hits: 0, conceded: 0, goals: 0 }
+});
+
 export class Match {
-  /** opts: rng, playerAI (faz o jogador jogar sozinho), endless (não termina), onEvent(tipo, dados) */
+  /**
+   * opts: rng, playerAI (faz o jogador jogar sozinho), endless (não termina), onEvent(tipo, dados),
+   * versus (o rival é outra pessoa), mirror (cópia que só prevê o movimento: quem decide é a partida do anfitrião)
+   */
   constructor(phase, opts = {}) {
     this.phase = phase;
     this.rng = opts.rng || Math.random;
     this.endless = !!opts.endless;
+    this.versus = !!opts.versus;
+    this.mirror = !!opts.mirror;
     this.emit = opts.onEvent || (() => {});
     this.time = 0;
     this.acc = 0;
@@ -48,11 +58,8 @@ export class Match {
     this.serveSide = 1;
     this.serveTimer = 2.4;
     this.score = [0, 0];          // [jogador, rival]
-    this.points = 0;              // pontuação arcade
-    this.combo = 0;
-    this.coins = 0;
+    this.tally = [newTally(), newTally()]; // pontos, combo, moedas e números de cada lado
     this.winner = null;
-    this.stats = { maxCombo: 0, pickups: 0, broken: 0, perfects: 0, superGoals: 0, portals: 0, hits: 0, conceded: 0, goals: 0 };
     this.balls = [];
     this.shots = [];
     this.pickups = [];
@@ -61,7 +68,7 @@ export class Match {
     this.paddles = [this.makePaddle(1, 1), this.makePaddle(-1, phase.ai.width || 1)];
     this.ai = [
       opts.playerAI ? { cfg: opts.playerAI, timer: 0, target: 0, err: 0, off: 0 } : null,
-      { cfg: phase.ai, timer: 0, target: 0, err: 0, off: 0 }
+      this.versus ? null : { cfg: phase.ai, timer: 0, target: 0, err: 0, off: 0 }
     ];
     this.zones = (phase.zones || []).map(z => ({ ...z, active: z.type !== 'geyser' }));
     this.obstacles = phase.obstacles.map(o => ({
@@ -78,17 +85,25 @@ export class Match {
     };
   }
 
+  // O jogador deste lado da tela é sempre o índice 0.
+  get points() { return this.tally[0].points; }
+  get combo() { return this.tally[0].combo; }
+  get coins() { return this.tally[0].coins; }
+  get stats() { return this.tally[0].stats; }
+  /** Placar pessoal de um lado (1 ou -1). Contra a máquina, só o do jogador conta. */
+  tallyOf(side) { return side === 1 ? this.tally[0] : side === -1 && this.versus ? this.tally[1] : null; }
+
   // ---------- comandos do jogador ----------
   setPlayerTarget(x) { this.paddles[0].target = x; }
 
   /** Solta a bola presa pelo ímã ou arma o SUPER. */
-  action() {
-    const p = this.paddles[0];
+  action(index = 0) {
+    const p = this.paddles[index];
     const held = this.balls.find(b => b.held === p);
     if (held) { this.release(held); return 'release'; }
     if (p.meter >= 1 && !p.armed && this.state !== 'over') {
       p.armed = true;
-      this.emit('superReady', { side: 1 });
+      this.emit('superReady', { side: p.side });
       return 'super';
     }
     return null;
@@ -111,7 +126,7 @@ export class Match {
     if (this.state === 'over') return;
     if (this.state === 'serve') {
       this.serveTimer -= dt;
-      if (this.serveTimer <= 0) this.launch();
+      if (this.serveTimer <= 0 && !this.mirror) this.launch();
       return;
     }
     this.updatePickups(dt);
@@ -119,7 +134,7 @@ export class Match {
     this.updateSpells(dt);
     for (const b of [...this.balls]) if (b.alive) this.updateBall(b, dt);
     this.balls = this.balls.filter(b => b.alive);
-    if (this.state === 'play' && !this.balls.length) this.startServe();
+    if (this.state === 'play' && !this.balls.length && !this.mirror) this.startServe();
   }
 
   startServe() {
@@ -130,7 +145,7 @@ export class Match {
   }
 
   makeBall(x, z) {
-    const b = { id: this.nextId++, alive: true, x, z, vx: 0, vz: 0, owner: 0, fire: false, super: 0, spin: 0, wave: 0, ghost: 0, held: null, heldOff: 0, heldTime: 0, portalCd: 0, idle: 0 };
+    const b = { id: this.nextId++, alive: true, x, z, vx: 0, vz: 0, owner: 0, fire: false, super: 0, spin: 0, wave: 0, ghost: 0, held: null, heldOff: 0, heldTime: 0, portalCd: 0, idle: 0, rally: 0 };
     this.balls.push(b);
     return b;
   }
@@ -202,12 +217,14 @@ export class Match {
       const lim = halfWidthAt(this.phase.shape, p.z) - p.hw;
       const target = clamp(p.target, -lim, lim);
       let v = clamp((target - p.x) / dt, -max, max);
-      if (this.phase.slide && p.stun <= 0) v = p.vx + clamp((target - p.x) * 13 - p.vx, -max, max) * Math.min(1, dt * 5.5);
+      // Raquete de quem joga pela rede: persegue a última posição recebida sem dar trancos.
+      if (p.remote) v = clamp((target - p.x) * 28, -max, max);
+      else if (this.phase.slide && p.stun <= 0) v = p.vx + clamp((target - p.x) * 13 - p.vx, -max, max) * Math.min(1, dt * 5.5);
       p.x += v * dt;
       if (Math.abs(p.x) > lim) { p.x = clamp(p.x, -lim, lim); v = 0; }
       p.vx = v;
 
-      if (p.fx.laser && this.state === 'play' && (p.laserTimer -= dt) <= 0) {
+      if (p.fx.laser && !this.mirror && this.state === 'play' && (p.laserTimer -= dt) <= 0) {
         p.laserTimer = 0.9;
         this.shots.push({ id: this.nextId++, x: p.x, z: p.z - p.side * 0.5, side: p.side });
         this.emit('shot', { side: p.side, x: p.x });
@@ -294,7 +311,7 @@ export class Match {
         const dx = z.x - b.x, dz = z.z - b.z, d = Math.hypot(dx, dz);
         if (d > z.r || !z.active) continue;
         if (z.type === 'gravity' && d > 0.2) { const f = z.force * (1 - d / z.r) / d; ax += dx * f; az += dz * f; }
-        else if (z.type === 'geyser' && b.portalCd <= 0) {
+        else if (z.type === 'geyser' && !this.mirror && b.portalCd <= 0) {
           const a = Math.atan2(b.vx, b.vz) + (this.rng() < 0.5 ? -1 : 1) * (0.5 + this.rng() * 0.5);
           const s = Math.hypot(b.vx, b.vz);
           b.vx = Math.sin(a) * s; b.vz = Math.cos(a) * s; b.portalCd = 0.7;
@@ -304,7 +321,8 @@ export class Match {
           const out = this.zones[z.to];
           this.emit('portal', { ball: b, from: z, to: out });
           b.x = out.x; b.z = out.z; b.portalCd = 0.6;
-          if (b.owner === 1) this.stats.portals++;
+          const t = this.tallyOf(b.owner);
+          if (t) t.stats.portals++;
           if (this.ai[1]) this.ai[1].timer = Math.max(this.ai[1].timer, 0.1);
         }
       }
@@ -325,8 +343,11 @@ export class Match {
     this.hitPaddles(b);
     this.takePickups(b);
 
-    if ((b.idle += dt) > 14) this.recycle(b);
-    if (Math.abs(b.z) > L + 0.4) this.goal(b);
+    if ((b.idle += dt) > 14 && !this.mirror) this.recycle(b);
+    if (Math.abs(b.z) > L + 0.4) {
+      if (this.mirror) b.z = Math.sign(b.z) * (L + 0.41);   // espera o anfitrião confirmar o gol
+      else this.goal(b);
+    }
   }
 
   /** Impede a bola de ficar indo e voltando de lado sem nunca chegar ao gol. */
@@ -409,7 +430,9 @@ export class Match {
   breakBlock(o, b) {
     o.alive = false;
     o.respawn = 16;
-    if (b.owner === 1) { this.stats.broken++; this.addPoints(30, o.x, o.z); }
+    if (this.mirror) { o.respawn = Infinity; return; }
+    const t = this.tallyOf(b.owner);
+    if (t) { t.stats.broken++; this.addPoints(30, o.x, o.z, b.owner); }
     this.emit('break', { obstacle: o });
     if (this.rng() < 0.3) this.spawnPickup(o.x, o.z);
   }
@@ -433,10 +456,11 @@ export class Match {
 
   paddleHit(b, p) {
     const off = clamp((b.x - p.x) / (p.hw + BALL_R * 0.85), -1, 1);
-    const player = p.side === 1;
+    const mine = this.tallyOf(p.side);
     const perfect = Math.abs(off) < 0.22;
     b.z = p.z - p.side * (PADDLE_HD + BALL_R);
     b.idle = 0;
+    b.rally++;
     if (b.owner !== p.side) b.fire = false;
     b.owner = p.side;
     b.super = 0; b.wave = 0; b.ghost = 0;
@@ -446,18 +470,18 @@ export class Match {
     this.setShot(b, p, off, speed);
 
     p.meter = Math.min(1, p.meter + (perfect ? 0.16 : 0.085));
-    if (player) {
-      this.combo++;
-      this.stats.hits++;
-      this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
-      if (perfect) this.stats.perfects++;
-      this.addPoints((perfect ? 25 : 10) * this.multiplier(), b.x, b.z);
+    if (mine) {
+      mine.combo++;
+      mine.stats.hits++;
+      mine.stats.maxCombo = Math.max(mine.stats.maxCombo, mine.combo);
+      if (perfect) mine.stats.perfects++;
+      this.addPoints((perfect ? 25 : 10) * this.multiplier(p.side), b.x, b.z, p.side);
     }
     if (p.fx.magnet && !this.balls.some(o => o.held === p)) {
       b.held = p; b.heldOff = b.x - p.x; b.heldTime = 0;
       this.emit('catch', { ball: b, side: p.side });
     }
-    this.emit('hit', { ball: b, side: p.side, perfect, combo: this.combo, super: !!b.super });
+    this.emit('hit', { ball: b, side: p.side, perfect, combo: mine ? mine.combo : 0, super: !!b.super });
     if (!b.held) this.newApproach(b);
   }
 
@@ -485,11 +509,11 @@ export class Match {
     this.emit('release', { ball: b, side: p.side });
   }
 
-  multiplier() { return Math.min(5, 1 + Math.floor(this.combo / 5)); }
+  multiplier(side = 1) { return Math.min(5, 1 + Math.floor((this.tallyOf(side)?.combo || 0) / 5)); }
 
-  addPoints(n, x, z) {
-    this.points += n;
-    this.emit('points', { n, x, z });
+  addPoints(n, x, z, side = 1) {
+    this.tallyOf(side).points += n;
+    this.emit('points', { n, x, z, side });
   }
 
   goal(b) {
@@ -498,13 +522,16 @@ export class Match {
     const worth = b.fire && b.owner === (scorer ? -1 : 1) ? 2 : 1;
     const wasSuper = b.super === (scorer ? -1 : 1);
     this.score[scorer] += worth;
-    if (scorer === 0) {
-      this.stats.goals++;
-      if (wasSuper) this.stats.superGoals++;
-      this.addPoints((wasSuper ? 400 : 250) * worth, b.x, b.z);
-    } else {
-      this.stats.conceded += worth;
-      this.combo = 0;
+    const side = scorer ? -1 : 1;
+    const won = this.tallyOf(side), lost = this.tallyOf(-side);
+    if (won) {
+      won.stats.goals++;
+      if (wasSuper) won.stats.superGoals++;
+      this.addPoints((wasSuper ? 400 : 250) * worth, b.x, b.z, side);
+    }
+    if (lost) {
+      lost.stats.conceded += worth;
+      lost.combo = 0;
     }
     this.serveSide = scorer ? 1 : -1;
     this.emit('goal', { ball: b, side: scorer ? -1 : 1, worth, super: wasSuper });
@@ -533,6 +560,7 @@ export class Match {
   updatePickups(dt) {
     for (const p of this.pickups) if ((p.life -= dt) <= 0) this.emit('pickupGone', { pickup: p });
     this.pickups = this.pickups.filter(p => p.life > 0);
+    if (this.mirror) return;
     if ((this.pickupTimer -= dt) > 0) return;
     this.pickupTimer = 4.5 + this.rng() * 3;
     if (this.pickups.length >= 3) return;
@@ -551,14 +579,15 @@ export class Match {
   }
 
   takePickups(b) {
-    if (!b.owner) return;
+    if (!b.owner || this.mirror) return;
     for (const p of this.pickups) {
       if (p.life > 0 && Math.hypot(p.x - b.x, p.z - b.z) < 0.95) {
         p.life = 0;
-        if (b.owner === 1) {
-          this.stats.pickups++;
-          this.paddles[0].meter = Math.min(1, this.paddles[0].meter + 0.12);
-          this.addPoints(50 * this.multiplier(), p.x, p.z);
+        const t = this.tallyOf(b.owner), pad = this.paddles[b.owner === 1 ? 0 : 1];
+        if (t) {
+          t.stats.pickups++;
+          pad.meter = Math.min(1, pad.meter + 0.12);
+          this.addPoints(50 * this.multiplier(b.owner), p.x, p.z, b.owner);
         }
         this.emit('pickup', { pickup: p, side: b.owner });
         this.applyPower(p.key, b.owner, b);
@@ -572,7 +601,7 @@ export class Match {
     const other = this.paddles[side === 1 ? 1 : 0];
     const b = ball || this.balls.find(q => q.owner === side && !q.held) || this.balls.find(q => !q.held);
     const who = def.target === 'self' ? me : other;
-    if (key === 'coins') { if (side === 1) this.coins += 15; }
+    if (key === 'coins') { const t = this.tallyOf(side); if (t) t.coins += 15; }
     else if (key === 'shield') me.shield = true;
     else if (key === 'fire') { if (b) { b.fire = true; b.owner = side; } }
     else if (key === 'multi') {
@@ -591,12 +620,13 @@ export class Match {
   updateShots(dt) {
     for (const s of this.shots) {
       s.z -= s.side * 24 * dt;
+      if (this.mirror) { s.dead = Math.abs(s.z) > L + 1; continue; }
       const p = this.paddles[s.side === 1 ? 1 : 0];
       if (!s.dead && Math.abs(s.z - p.z) < 0.3 && Math.abs(s.x - p.x) < p.hw + 0.1) {
         s.dead = true;
         p.stun = 0.55;
         this.emit('stun', { side: p.side });
-        if (s.side === 1) this.addPoints(20, s.x, s.z);
+        if (this.tallyOf(s.side)) this.addPoints(20, s.x, s.z, s.side);
       }
       for (const o of this.obstacles) {
         if (!s.dead && o.alive && o.solid && o.hp && Math.abs(s.x - o.x) < o.hw && Math.abs(s.z - o.z) < o.hd + 0.2) {

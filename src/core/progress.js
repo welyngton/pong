@@ -11,7 +11,8 @@ const fresh = () => ({
   equip: { paddle: 'azul', ball: 'cromo', trail: 'azul' },
   totals: { matches: 0, wins: 0, goals: 0, hits: 0, perfects: 0, pickups: 0, broken: 0, superGoals: 0, portals: 0, maxCombo: 0, cleanWins: 0, comebacks: 0 },
   daily: { day: '', ids: [], progress: {}, done: [] }, streak: 0, lastDay: '',
-  settings: { sfx: true, music: true, quality: 'auto' }, seenHelp: false
+  settings: { sfx: true, music: true, quality: 'auto' }, seenHelp: false,
+  nick: 'Jogador ' + (100 + Math.floor(Math.random() * 900)), online: { wins: 0, losses: 0 }
 });
 
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -77,20 +78,44 @@ export class Progress {
   /** Registra o fim de uma partida e devolve tudo que o jogador ganhou. */
   finish(index, match, worstGap = 0) {
     this.rollDaily();
-    const phase = PHASES[index], d = this.data, s = match.stats, won = match.winner === 0;
+    const phase = PHASES[index], d = this.data, won = match.winner === 0;
     const wasUnlocked = this.unlocked;
     const now = starsFor(phase, match), before = this.stars(index);
     const newStars = now.map((v, i) => v && !before[i]);
     d.stars[phase.id] = before.map((v, i) => v || now[i]);
 
+    const record = won && match.points > (d.best[phase.id] || 0);
+    if (record) d.best[phase.id] = match.points;
+    const extra = newStars.filter(Boolean).length;
+    const gains = this.settle(match, {
+      won, worstGap,
+      coins: match.coins + Math.floor(match.points / 100) + (won ? 20 : 5) + extra * 25,
+      xp: Math.round(match.points / 25) + (won ? 40 + index * 5 : 12) + extra * 20
+    });
+    return { won, stars: now, newStars, record, unlocked: this.unlocked > wasUnlocked ? this.unlocked - 1 : null, ...gains };
+  }
+
+  /** Partida online: vale XP, moedas, missões e conquistas, mas não mexe nas fases. */
+  finishOnline(match, won, worstGap = 0) {
+    this.rollDaily();
+    this.data.online[won ? 'wins' : 'losses']++;
+    return { won, ...this.settle(match, {
+      won, worstGap,
+      coins: match.coins + Math.floor(match.points / 100) + (won ? 30 : 10),
+      xp: Math.round(match.points / 25) + (won ? 60 : 20)
+    }) };
+  }
+  /** Sair no meio conta como derrota e não paga nada. */
+  quitOnline() { this.data.online.losses++; this.save(); }
+
+  /** Parte comum: soma os números da partida, fecha missões e paga as recompensas. */
+  settle(match, { won, coins, xp, worstGap }) {
+    const d = this.data, s = match.stats;
     const inc = { matches: 1, wins: won ? 1 : 0, goals: s.goals, hits: s.hits, perfects: s.perfects, pickups: s.pickups, broken: s.broken, superGoals: s.superGoals, portals: s.portals };
     for (const k in inc) d.totals[k] += inc[k];
     d.totals.maxCombo = Math.max(d.totals.maxCombo, s.maxCombo);
     if (won && s.conceded === 0) d.totals.cleanWins++;
     if (won && worstGap >= 3) d.totals.comebacks++;
-
-    const record = won && match.points > (d.best[phase.id] || 0);
-    if (record) d.best[phase.id] = match.points;
 
     const missions = [];
     for (const k in inc) d.daily.progress[k] = (d.daily.progress[k] || 0) + inc[k];
@@ -107,13 +132,11 @@ export class Progress {
       d.coins += streakCoins;
     }
 
-    const coins = match.coins + Math.floor(match.points / 100) + (won ? 20 : 5) + newStars.filter(Boolean).length * 25;
-    const xp = Math.round(match.points / 25) + (won ? 40 + index * 5 : 12) + newStars.filter(Boolean).length * 20;
     d.coins += coins;
     const levels = this.addXp(xp);
     const achievements = this.checkAchievements();
     this.save();
-    return { won, stars: now, newStars, coins, xp, levels, missions, achievements, record, streak: d.streak, streakCoins, unlocked: this.unlocked > wasUnlocked ? this.unlocked - 1 : null };
+    return { coins, xp, levels, missions, achievements, streak: d.streak, streakCoins };
   }
 
   /** Compra ou equipa. Devolve 'bought', 'equipped' ou 'poor'. */

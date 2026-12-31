@@ -2,6 +2,7 @@ import { WorldScene } from './scenes/world.js';
 import { MenuScene, PhasesScene } from './scenes/menu.js';
 import { ShopScene, AwardsScene } from './scenes/extras.js';
 import { HudScene } from './scenes/hud.js';
+import { OnlineScene, OnlineHudScene } from './scenes/online.js';
 import { audio } from './core/audio.js';
 import { progress } from './core/progress.js';
 
@@ -24,7 +25,7 @@ async function start() {
     input: { activePointers: 3 },
     audio: { noAudio: true },
     banner: false,
-    scene: [WorldScene, MenuScene, PhasesScene, ShopScene, AwardsScene, HudScene]
+    scene: [WorldScene, MenuScene, PhasesScene, ShopScene, AwardsScene, HudScene, OnlineScene, OnlineHudScene]
   });
   game.events.once('world-ready', () => notice.remove());
   window.__pong = game;

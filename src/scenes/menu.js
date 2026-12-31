@@ -3,12 +3,15 @@ import { PHASES } from '../data/phases.js';
 import { titleFor, xpToNext } from '../data/rewards.js';
 import { progress } from '../core/progress.js';
 import { audio } from '../core/audio.js';
+import { online, takeInvite } from '../net/online.js';
 
 export class MenuScene extends UIScene {
   constructor() { super('Menu'); }
 
   draw() {
     const { W, H, wide } = this, d = progress.data;
+    const invite = online.enabled && takeInvite();
+    if (invite) { this.go('Online'); online.join(invite); return; }
     this.world.show(progress.current);
     this.world.stage.viewShift = 0;
 
@@ -24,15 +27,17 @@ export class MenuScene extends UIScene {
     const lg = this.add.image(cx, wide ? H * 0.34 : H * 0.235, logo(this)).setScale(Math.min(1, (wide ? W * 0.52 : W * 0.94) / 820));
     this.tweens.add({ targets: lg, y: lg.y - 12, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
 
-    const bx = wide ? W * 0.74 : W / 2, by = wide ? H * 0.31 : H * 0.59;
+    const bx = wide ? W * 0.74 : W / 2, more = online.enabled ? 110 : 0;
+    const by = wide ? H * 0.31 - more / 2 : Math.min(H * 0.59, H - 462 - more);
     const cur = PHASES[progress.current];
     const play = button(this, bx, by, 520, 138, 'JOGAR', () => this.go('Phases', { index: progress.current }), { style: 'green', size: 68, radius: 46, stroke: '#0d4a08' });
     this.tweens.add({ targets: play, scale: 1.035, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     text(this, bx, by + 96, progress.beaten === 10 ? 'Você venceu o Rei Pong!' : `Fase ${progress.current + 1}: ${cur.name}`, 28, '#ffe070', { max: 520 });
-    button(this, bx - 133, by + 182, 254, 96, 'LOJA', () => this.go('Shop', {}), { style: 'orange', size: 36, stroke: '#6a2400' });
-    button(this, bx + 133, by + 182, 254, 96, 'CONQUISTAS', () => this.go('Awards', { tab: 'ach' }), { style: 'pink', size: 36, stroke: '#5a0838' });
+    if (more) button(this, bx, by + 182, 520, 100, 'ONLINE', () => this.go('Online'), { style: 'red', size: 44, stroke: '#5a0810' });
+    button(this, bx - 133, by + 182 + more, 254, 96, 'LOJA', () => this.go('Shop', {}), { style: 'orange', size: 36, stroke: '#6a2400' });
+    button(this, bx + 133, by + 182 + more, 254, 96, 'CONQUISTAS', () => this.go('Awards', { tab: 'ach' }), { style: 'pink', size: 36, stroke: '#5a0838' });
     const left = progress.missions.filter(m => !m.done).length;
-    button(this, bx, by + 296, 520, 96, left ? `MISSÕES DO DIA  ${3 - left}/3` : 'MISSÕES DO DIA: TUDO FEITO!', () => this.go('Awards', { tab: 'daily' }), { style: 'blue', size: 34 });
+    button(this, bx, by + 296 + more, 520, 96, left ? `MISSÕES DO DIA  ${3 - left}/3` : 'MISSÕES DO DIA: TUDO FEITO!', () => this.go('Awards', { tab: 'daily' }), { style: 'blue', size: 34 });
 
     // opções
     const oy = H - 72, s = d.settings, gap = 112;
