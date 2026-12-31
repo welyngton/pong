@@ -35,6 +35,8 @@ class Wire {
   }
   async start(topic, presence, onMessage, onPresence, onStatus) {
     const c = await connect();
+    // Entrar de novo no mesmo canal antes de o anterior terminar de fechar devolveria o canal antigo, já morto.
+    while (!this.closed && c.getChannels().some(q => q.topic === 'realtime:' + topic)) await new Promise(r => setTimeout(r, 50));
     if (this.closed) return;
     const ch = this.ch = c.channel(topic, { config: { broadcast: { self: false, ack: false }, ...(presence ? { presence: { key: presence } } : {}) } });
     ch.on('broadcast', { event: 'm' }, ({ payload }) => {
